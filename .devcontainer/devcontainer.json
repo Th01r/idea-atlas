@@ -1,0 +1,6 @@
+{
+  "name": "flutter-android",
+  "image": "mcr.microsoft.com/devcontainers/java:1-17-bookworm",
+  "postCreateCommand": "bash .devcontainer/setup.sh",
+  "customizations": { "vscode": { "extensions": ["Dart-Code.flutter"] } }
+}

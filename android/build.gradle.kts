@@ -1,3 +1,16 @@
+// idea_atlas: some plugins still compile against old Android APIs; force 36.
+subprojects {
+    afterEvaluate {
+        if (name != "app") {
+            val ext = extensions.findByName("android")
+            val setter = ext?.javaClass?.methods?.firstOrNull {
+                it.name == "setCompileSdk" && it.parameterCount == 1
+            }
+            setter?.invoke(ext, 36)
+        }
+    }
+}
+
 allprojects {
     repositories {
         google()

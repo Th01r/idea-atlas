@@ -90,6 +90,15 @@ class Repo {
     await db.delete('nodes', where: 'id = ?', whereArgs: [id]);
   }
 
+  /// Short preview of each chat's newest message (one query for the whole list).
+  Future<Map<String, String>> previews() async {
+    final db = await _db;
+    final rows = await db.rawQuery(
+        'SELECT n.chat_id AS chat_id, substr(n.content, 1, 160) AS content FROM nodes n '
+        'WHERE n.created_at = (SELECT MAX(m.created_at) FROM nodes m WHERE m.chat_id = n.chat_id)');
+    return {for (final r in rows) r['chat_id'] as String: (r['content'] ?? '') as String};
+  }
+
   // ---------- tags ----------
 
   Future<Map<String, List<Tag>>> tagsByChat() async {

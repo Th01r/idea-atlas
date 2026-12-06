@@ -56,3 +56,13 @@ Requires Android 7.0 (API 24) or newer.
 
 Settings > Backup exports everything to JSON (full fidelity) or Markdown (branches
 indented), and imports JSON by merging (existing ids are never duplicated).
+
+## Appearance
+
+Settings > Appearance: Light / Dark / System, accent colour, and a font-size slider
+(10 to 36 pt) with a live preview. The font size multiplies the phone's own
+accessibility text size.
+
+## Icon
+
+`python3 tool/make_icon.py` regenerates the launcher icon (needs `pip install pillow`).

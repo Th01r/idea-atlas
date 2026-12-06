@@ -1,10 +1,12 @@
 import 'dart:math';
 
+import 'package:flutter/material.dart' show ThemeMode;
 import 'package:flutter/foundation.dart';
 
 import '../data/models.dart';
 import '../data/repository.dart';
 import '../services/ai.dart';
+import '../services/prefs.dart';
 import '../services/export.dart';
 import '../services/search.dart';
 import '../services/secrets.dart';
@@ -22,7 +24,11 @@ const chatColors = <int>[
 
 /// App-wide state: settings, the Ideas list, and shared services.
 class AppState extends ChangeNotifier {
+  AppState(this.prefs);
+
   final Repo repo = Repo();
+  final PrefsStore _prefsStore = PrefsStore();
+  UiPrefs prefs;
   final SecretsService secrets = SecretsService();
   final AiService ai = AiService();
   final SearchService search = SearchService();
@@ -31,33 +37,55 @@ class AppState extends ChangeNotifier {
   AppSettings settings = AppSettings();
   List<Chat> chats = [];
   Map<String, List<Tag>> tagsByChat = {};
+  Map<String, String> previews = {};
   String query = '';
-  bool loading = true;
+  bool loading = true; // true until the Ideas list is loaded
+  bool settingsLoaded = false;
+
+  /// Completes when API key etc. are loaded (they load in the background).
+  Future<void> settingsReady = Future<void>.value();
 
   // Map tab state kept here so it survives tab switches.
   final Set<String> mapExpanded = {};
   bool mapLeftRight = false;
 
+  /// Starts loading settings and data IN PARALLEL and shows the UI as soon as
+  /// the Ideas list is ready, without waiting for secure storage.
   Future<void> init() async {
-    await _loadSettings();
+    settingsReady = _loadSettings();
     await refresh();
     loading = false;
+    notifyListeners();
+    await settingsReady;
     notifyListeners();
   }
 
   Future<void> _loadSettings() async {
+    final m = await secrets.readAll(); // one native call
     final s = AppSettings();
-    s.provider = await secrets.read('provider') ?? 'openrouter';
-    s.baseUrl = await secrets.read('baseUrl') ?? '';
-    s.apiKey = await secrets.read('apiKey') ?? '';
-    s.braveKey = await secrets.read('braveKey') ?? '';
-    s.tavilyKey = await secrets.read('tavilyKey') ?? '';
-    s.tipDismissed = (await secrets.read('tipDismissed')) == '1';
-    final model = await secrets.read('model');
+    s.provider = m['provider'] ?? 'openrouter';
+    s.baseUrl = m['baseUrl'] ?? '';
+    s.apiKey = m['apiKey'] ?? '';
+    s.braveKey = m['braveKey'] ?? '';
+    s.tavilyKey = m['tavilyKey'] ?? '';
+    s.tipDismissed = m['tipDismissed'] == '1';
+    final model = m['model'];
     s.model = (model != null && model.isNotEmpty)
         ? model
         : (s.preset.models.isNotEmpty ? s.preset.models.first : '');
     settings = s;
+    settingsLoaded = true;
+  }
+
+  /// Appearance changes apply instantly and are saved to the small prefs file.
+  Future<void> setPrefs({ThemeMode? themeMode, double? fontSize, int? accent}) async {
+    if (themeMode != null) prefs.themeMode = themeMode;
+    if (fontSize != null) {
+      prefs.fontSize = fontSize.clamp(UiPrefs.minFontSize, UiPrefs.maxFontSize).toDouble();
+    }
+    if (accent != null) prefs.accent = accent;
+    notifyListeners();
+    await _prefsStore.save(prefs);
   }
 
   Future<void> saveSettings(AppSettings s) async {
@@ -82,8 +110,12 @@ class AppState extends ChangeNotifier {
   Future<void> setWeb(String chatId, bool on) => secrets.write('web_$chatId', on ? '1' : '0');
 
   Future<void> refresh() async {
-    chats = await repo.listChats(query);
-    tagsByChat = await repo.tagsByChat();
+    final chatsF = repo.listChats(query);
+    final tagsF = repo.tagsByChat();
+    final prevF = repo.previews();
+    chats = await chatsF;
+    tagsByChat = await tagsF;
+    previews = await prevF;
     notifyListeners();
   }
 

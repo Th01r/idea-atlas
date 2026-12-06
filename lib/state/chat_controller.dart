@@ -27,6 +27,7 @@ class ChatController extends ChangeNotifier {
 
   String? leafId; // last message of the visible path
   String? branchFromId; // next message becomes a child of this node
+  bool loaded = false;
   bool sending = false;
   bool webOn = false;
   String? status;
@@ -47,14 +48,17 @@ class ChatController extends ChangeNotifier {
   // ---------- loading ----------
 
   Future<void> load() async {
-    chat = await repo.getChat(chatId);
-    webOn = await app.webEnabled(chatId);
+    final chatF = repo.getChat(chatId);
     await _reload();
+    chat = await chatF;
     if (startNodeId != null && byId.containsKey(startNodeId)) {
       leafId = leafFrom(startNodeId!);
     } else if (nodes.isNotEmpty) {
       leafId = nodes.last.id; // newest message is always a leaf
     }
+    loaded = true;
+    _notify(); // show the conversation right away...
+    webOn = await app.webEnabled(chatId); // ...then fetch the slower secure-storage flag
     _notify();
   }
 
@@ -222,6 +226,20 @@ class ChatController extends ChangeNotifier {
     if (c != null) await repo.updateChat(c);
     _notify();
 
+    await _respond(user);
+  }
+
+  /// Asks the model again for the same user message. The new reply becomes a
+  /// sibling of the old one, so both stay available with the < 1/2 > switcher.
+  Future<void> regenerate(MsgNode assistant) async {
+    final pid = assistant.parentId;
+    final user = pid == null ? null : byId[pid];
+    if (user == null || sending) return;
+    sending = true;
+    error = null;
+    failedUserNodeId = null;
+    leafId = user.id;
+    _notify();
     await _respond(user);
   }
 

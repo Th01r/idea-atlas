@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../services/ai.dart';
+import '../services/prefs.dart';
 import '../services/secrets.dart';
 import '../state/app_state.dart';
 import 'util.dart';
@@ -24,11 +25,22 @@ class _SettingsScreenState extends State<SettingsScreen> {
   bool _testing = false;
   String? _testMsg;
   bool _testOk = false;
+  double _fs = UiPrefs.defaultFontSize; // slider value (preview updates live)
 
   @override
   void initState() {
     super.initState();
-    final s = context.read<AppState>().settings;
+    final app = context.read<AppState>();
+    _fs = app.prefs.fontSize;
+    _fill(app.settings);
+    if (!app.settingsLoaded) {
+      app.settingsReady.then((_) {
+        if (mounted) setState(() => _fill(app.settings));
+      });
+    }
+  }
+
+  void _fill(AppSettings s) {
     _provider = s.provider;
     _base.text = s.baseUrl;
     _key.text = s.apiKey;
@@ -62,7 +74,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
   }
 
   Future<void> _save() async {
-    await context.read<AppState>().saveSettings(_collect());
+    final app = context.read<AppState>();
+    await app.settingsReady; // never save before the stored values have loaded
+    await app.saveSettings(_collect());
     if (mounted) snack(context, 'Settings saved');
   }
 
@@ -115,9 +129,145 @@ class _SettingsScreenState extends State<SettingsScreen> {
     }, '');
   }
 
+  void _setFont(AppState app, double v) {
+    final size = v.clamp(UiPrefs.minFontSize, UiPrefs.maxFontSize).toDouble();
+    setState(() => _fs = size);
+    app.setPrefs(fontSize: size);
+  }
+
+  Widget _appearance(AppState app) {
+    final text = Theme.of(context).textTheme;
+    final cs = Theme.of(context).colorScheme;
+    final mq = MediaQuery.of(context);
+    final system = mq.textScaler.scale(UiPrefs.defaultFontSize) / UiPrefs.defaultFontSize;
+    final steps = ((UiPrefs.maxFontSize - UiPrefs.minFontSize) * 2).round();
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text('Appearance', style: text.titleMedium),
+        const SizedBox(height: 8),
+        SegmentedButton<ThemeMode>(
+          segments: const [
+            ButtonSegment(value: ThemeMode.system, icon: Icon(Icons.brightness_auto), label: Text('System')),
+            ButtonSegment(value: ThemeMode.light, icon: Icon(Icons.light_mode), label: Text('Light')),
+            ButtonSegment(value: ThemeMode.dark, icon: Icon(Icons.dark_mode), label: Text('Dark')),
+          ],
+          selected: {app.prefs.themeMode},
+          onSelectionChanged: (sel) => app.setPrefs(themeMode: sel.first),
+        ),
+        const SizedBox(height: 16),
+        Text('Accent colour', style: text.labelLarge),
+        const SizedBox(height: 8),
+        Wrap(
+          spacing: 12,
+          runSpacing: 12,
+          children: [
+            for (final col in chatColors)
+              GestureDetector(
+                onTap: () => app.setPrefs(accent: col),
+                child: CircleAvatar(
+                  radius: 16,
+                  backgroundColor: Color(col),
+                  child: app.prefs.accent == col
+                      ? const Icon(Icons.check, size: 18, color: Colors.white)
+                      : null,
+                ),
+              ),
+          ],
+        ),
+        const SizedBox(height: 16),
+        Row(
+          children: [
+            Text('Font size', style: text.labelLarge),
+            const Spacer(),
+            Text('${_fs.toStringAsFixed(1)} pt'),
+          ],
+        ),
+        Row(
+          children: [
+            IconButton(
+              tooltip: 'Smaller',
+              icon: const Icon(Icons.remove),
+              onPressed: () => _setFont(app, _fs - 0.5),
+            ),
+            Expanded(
+              child: Slider(
+                min: UiPrefs.minFontSize,
+                max: UiPrefs.maxFontSize,
+                divisions: steps,
+                value: _fs.clamp(UiPrefs.minFontSize, UiPrefs.maxFontSize).toDouble(),
+                label: _fs.toStringAsFixed(1),
+                onChanged: (v) => setState(() => _fs = v), // live preview only
+                onChangeEnd: (v) => _setFont(app, v), // apply to the whole app on release
+              ),
+            ),
+            IconButton(
+              tooltip: 'Larger',
+              icon: const Icon(Icons.add),
+              onPressed: () => _setFont(app, _fs + 0.5),
+            ),
+          ],
+        ),
+        Align(
+          alignment: Alignment.centerRight,
+          child: TextButton(
+            onPressed: () => _setFont(app, UiPrefs.defaultFontSize),
+            child: const Text('Reset to default'),
+          ),
+        ),
+        // Preview: a nested MediaQuery shows the slider's size while it is dragged.
+        MediaQuery(
+          data: mq.copyWith(
+            textScaler: TextScaler.linear(system * _fs / UiPrefs.defaultFontSize),
+          ),
+          child: Card(
+            child: Padding(
+              padding: const EdgeInsets.all(16),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text('Preview', style: text.labelSmall?.copyWith(color: cs.outline)),
+                  const SizedBox(height: 8),
+                  Text('Weekend project ideas', style: text.titleMedium),
+                  const SizedBox(height: 8),
+                  Align(
+                    alignment: Alignment.centerRight,
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                      decoration: BoxDecoration(
+                        color: cs.primaryContainer,
+                        borderRadius: BorderRadius.circular(16),
+                      ),
+                      child: Text('How do I turn this idea into a plan?',
+                          style: text.bodyMedium?.copyWith(color: cs.onPrimaryContainer)),
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                      decoration: BoxDecoration(
+                        color: cs.surfaceContainerHighest,
+                        borderRadius: BorderRadius.circular(16),
+                      ),
+                      child: Text('Start by splitting it into three branches: goal, steps and risks.',
+                          style: text.bodyMedium),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
-    final app = context.read<AppState>();
+    final app = context.watch<AppState>();
     final cs = Theme.of(context).colorScheme;
     final text = Theme.of(context).textTheme;
 
@@ -126,6 +276,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
       body: ListView(
         padding: const EdgeInsets.all(16),
         children: [
+          _appearance(app),
+          const Divider(height: 32),
           Text('AI provider', style: text.titleMedium),
           const SizedBox(height: 8),
           Wrap(

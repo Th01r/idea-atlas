@@ -96,7 +96,7 @@ class AiService {
       case 403:
         return 'The API key was rejected ($code). Check the key and provider in Settings.';
       case 404:
-        return 'Not found (404). Check the base URL and the model name.';
+        return 'Not found (404). ${detail.isEmpty ? 'Check the base URL and the model name.' : detail}';
       case 429:
         return 'Rate limit reached (429). Wait a moment and retry.';
       default:

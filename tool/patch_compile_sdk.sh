@@ -39,7 +39,6 @@ for path, block in (("android/build.gradle.kts", KTS), ("android/build.gradle", 
     if "idea_atlas: some plugins" in src:
         print("already patched:", path)
         break
-    # Must be registered BEFORE the template's evaluationDependsOn(":app") block.
     m = re.search(r"^allprojects", src, re.M)
     pos = m.start() if m else 0
     open(path, "w").write(src[:pos] + block + src[pos:])

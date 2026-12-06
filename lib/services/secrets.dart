@@ -15,6 +15,15 @@ class SecretsService {
     }
   }
 
+  /// One native call instead of many (much faster on weak phones).
+  Future<Map<String, String>> readAll() async {
+    try {
+      return await _s.readAll();
+    } catch (_) {
+      return {};
+    }
+  }
+
   Future<void> write(String key, String value) async {
     try {
       await _s.write(key: key, value: value);
@@ -37,8 +46,8 @@ const presets = <Preset>[
     'openrouter',
     'OpenRouter',
     'https://openrouter.ai/api/v1',
-    ['meta-llama/llama-3.3-70b-instruct:free', 'mistralai/mistral-7b-instruct:free'],
-    ['meta-llama/llama-3.3-70b-instruct:free', 'mistralai/mistral-7b-instruct:free'],
+    ['openrouter/free', 'nvidia/nemotron-3.5-lightning:free'],
+    ['openrouter/free', 'nvidia/nemotron-3.5-lightning:free'],
   ),
   Preset(
     'groq',

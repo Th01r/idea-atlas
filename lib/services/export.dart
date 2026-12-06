@@ -19,9 +19,10 @@ class ExportService {
     await _share('idea_atlas_$_stamp.json', text, 'application/json');
   }
 
-  Future<void> shareMarkdown(Repo repo) async {
+  Future<void> shareMarkdown(Repo repo, {String? chatId}) async {
     final b = StringBuffer('# Idea Atlas export\n\n');
-    final chats = await repo.listChats('');
+    final all = await repo.listChats('');
+    final chats = all.where((c) => chatId == null || c.id == chatId).toList();
     for (final c in chats) {
       b.writeln('## ${c.title}\n');
       final nodes = await repo.nodes(c.id);
@@ -47,7 +48,8 @@ class ExportService {
       }
       b.writeln();
     }
-    await _share('idea_atlas_$_stamp.md', b.toString(), 'text/markdown');
+    final name = chatId == null ? 'idea_atlas_$_stamp.md' : 'idea_atlas_chat_$_stamp.md';
+    await _share(name, b.toString(), 'text/markdown');
   }
 
   /// Lets the user pick a JSON backup; returns null if cancelled.

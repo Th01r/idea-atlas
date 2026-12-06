@@ -50,7 +50,9 @@ class _ChatViewState extends State<_ChatView> {
     });
   }
 
-  void _send(ChatController c) {
+  Future<void> _send(ChatController c) async {
+    await c.app.settingsReady;
+    if (!mounted) return;
     if (!c.hasKey) {
       snack(context, 'Add your API key in the Settings tab first.');
       return;
@@ -86,6 +88,13 @@ class _ChatViewState extends State<_ChatView> {
       case 'color':
         final col = await pickColor(context, chat.color);
         if (col != null) await c.setColor(col);
+      case 'export':
+        final exp = context.read<AppState>();
+        try {
+          await exp.exporter.shareMarkdown(exp.repo, chatId: chat.id);
+        } catch (_) {
+          if (mounted) snack(context, 'Could not export this chat.');
+        }
       case 'delete':
         final ok = await confirm(
             context, 'Delete this idea?', 'The whole conversation and all its branches will be removed.');
@@ -98,51 +107,86 @@ class _ChatViewState extends State<_ChatView> {
     }
   }
 
+  void _selectText(String text) {
+    showDialog<void>(
+      context: context,
+      builder: (d) => AlertDialog(
+        title: const Text('Select text'),
+        content: SingleChildScrollView(child: SelectableText(text)),
+        actions: [TextButton(onPressed: () => Navigator.pop(d), child: const Text('Close'))],
+      ),
+    );
+  }
+
   void _messageMenu(ChatController c, MsgNode n) {
     showModalBottomSheet<void>(
       context: context,
       builder: (sheet) => SafeArea(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            ListTile(
-              leading: const Icon(Icons.call_split),
-              title: const Text('Branch from here'),
-              subtitle: const Text('Your next message becomes a new branch'),
-              onTap: () {
-                Navigator.pop(sheet);
-                c.startBranchFrom(n);
-              },
-            ),
-            ListTile(
-              leading: const Icon(Icons.copy),
-              title: const Text('Copy'),
-              onTap: () {
-                Navigator.pop(sheet);
-                Clipboard.setData(ClipboardData(text: n.content));
-                snack(context, 'Copied');
-              },
-            ),
-            ListTile(
-              leading: Icon(n.starred ? Icons.star : Icons.star_border),
-              title: Text(n.starred ? 'Unstar' : 'Star'),
-              onTap: () {
-                Navigator.pop(sheet);
-                c.toggleStar(n);
-              },
-            ),
-            ListTile(
-              leading: const Icon(Icons.delete_outline),
-              title: const Text('Delete branch'),
-              subtitle: const Text('Removes this message and everything after it'),
-              onTap: () async {
-                Navigator.pop(sheet);
-                final ok = await confirm(context, 'Delete branch?',
-                    'This message and all replies below it will be removed.');
-                if (ok) await c.deleteBranch(n);
-              },
-            ),
-          ],
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              ListTile(
+                leading: const Icon(Icons.call_split),
+                title: const Text('Branch from here'),
+                subtitle: const Text('Your next message becomes a new branch'),
+                onTap: () {
+                  Navigator.pop(sheet);
+                  c.startBranchFrom(n);
+                },
+              ),
+              if (n.role == 'assistant')
+                ListTile(
+                  leading: const Icon(Icons.refresh),
+                  title: const Text('Regenerate'),
+                  subtitle: const Text('Ask again; keeps the old reply as another branch'),
+                  onTap: () {
+                    Navigator.pop(sheet);
+                    if (!c.hasKey) {
+                      snack(context, 'Add your API key in the Settings tab first.');
+                    } else {
+                      c.regenerate(n);
+                    }
+                  },
+                ),
+              ListTile(
+                leading: const Icon(Icons.copy),
+                title: const Text('Copy'),
+                onTap: () {
+                  Navigator.pop(sheet);
+                  Clipboard.setData(ClipboardData(text: n.content));
+                  snack(context, 'Copied');
+                },
+              ),
+              ListTile(
+                leading: const Icon(Icons.text_fields),
+                title: const Text('Select text'),
+                onTap: () {
+                  Navigator.pop(sheet);
+                  _selectText(n.content);
+                },
+              ),
+              ListTile(
+                leading: Icon(n.starred ? Icons.star : Icons.star_border),
+                title: Text(n.starred ? 'Unstar' : 'Star'),
+                onTap: () {
+                  Navigator.pop(sheet);
+                  c.toggleStar(n);
+                },
+              ),
+              ListTile(
+                leading: const Icon(Icons.delete_outline),
+                title: const Text('Delete branch'),
+                subtitle: const Text('Removes this message and everything after it'),
+                onTap: () async {
+                  Navigator.pop(sheet);
+                  final ok = await confirm(context, 'Delete branch?',
+                      'This message and all replies below it will be removed.');
+                  if (ok) await c.deleteBranch(n);
+                },
+              ),
+            ],
+          ),
         ),
       ),
     );
@@ -187,6 +231,12 @@ class _ChatViewState extends State<_ChatView> {
   @override
   Widget build(BuildContext context) {
     final c = context.watch<ChatController>();
+    if (!c.loaded) {
+      return Scaffold(
+        appBar: AppBar(),
+        body: const Center(child: CircularProgressIndicator()),
+      );
+    }
     final cs = Theme.of(context).colorScheme;
     final path = c.path;
     final extra = (c.sending ? 1 : 0) + (c.error != null ? 1 : 0);
@@ -222,6 +272,7 @@ class _ChatViewState extends State<_ChatView> {
               PopupMenuItem(value: 'link', child: Text('Link to idea')),
               PopupMenuItem(value: 'linked', child: Text('Linked ideas')),
               PopupMenuItem(value: 'color', child: Text('Colour')),
+              PopupMenuItem(value: 'export', child: Text('Export chat (Markdown)')),
               PopupMenuItem(value: 'delete', child: Text('Delete idea')),
             ],
           ),
@@ -303,7 +354,10 @@ class _ChatViewState extends State<_ChatView> {
         crossAxisAlignment: isUser ? CrossAxisAlignment.end : CrossAxisAlignment.start,
         children: [
           GestureDetector(
-            onLongPress: () => _messageMenu(c, n),
+            onLongPress: () {
+              HapticFeedback.mediumImpact();
+              _messageMenu(c, n);
+            },
             child: Container(
               constraints: BoxConstraints(maxWidth: MediaQuery.sizeOf(context).width * 0.85),
               padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),

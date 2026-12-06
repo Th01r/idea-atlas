@@ -136,7 +136,9 @@ class _IdeasScreenState extends State<IdeasScreen> {
             ),
           ),
           Expanded(
-            child: ListView.builder(
+            child: app.loading
+                ? _skeleton()
+                : ListView.builder(
               padding: const EdgeInsets.only(bottom: 88),
               itemCount: chats.length + (showTip ? 1 : 0) + (chats.isEmpty ? 1 : 0),
               itemBuilder: (context, i) {
@@ -168,6 +170,27 @@ class _IdeasScreenState extends State<IdeasScreen> {
     );
   }
 
+  /// Grey placeholder rows shown for the few milliseconds before data arrives.
+  Widget _skeleton() {
+    final c = Theme.of(context).colorScheme.surfaceContainerHighest;
+    Widget bar(double w) => Container(
+        width: w, height: 12, decoration: BoxDecoration(color: c, borderRadius: BorderRadius.circular(6)));
+    return ListView(
+      physics: const NeverScrollableScrollPhysics(),
+      children: [
+        for (var i = 0; i < 7; i++)
+          ListTile(
+            leading: CircleAvatar(backgroundColor: c),
+            title: Align(alignment: Alignment.centerLeft, child: bar(160 + (i % 3) * 30)),
+            subtitle: Padding(
+              padding: const EdgeInsets.only(top: 8),
+              child: Align(alignment: Alignment.centerLeft, child: bar(90)),
+            ),
+          ),
+      ],
+    );
+  }
+
   Widget _tipCard(AppState app) {
     return Card(
       margin: const EdgeInsets.fromLTRB(12, 0, 12, 8),
@@ -194,6 +217,7 @@ class _IdeasScreenState extends State<IdeasScreen> {
   Widget _tile(AppState app, Chat c) {
     final tags = app.tagsByChat[c.id] ?? const <Tag>[];
     final date = DateFormat.MMMd().format(DateTime.fromMillisecondsSinceEpoch(c.updatedAt));
+    final preview = c.isNote ? '' : clip(app.previews[c.id] ?? '', 90);
     return Dismissible(
       key: ValueKey(c.id),
       direction: DismissDirection.endToStart,
@@ -214,7 +238,8 @@ class _IdeasScreenState extends State<IdeasScreen> {
         subtitle: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text(c.isNote ? '$date · Note' : date),
+            if (preview.isNotEmpty) Text(preview, maxLines: 1, overflow: TextOverflow.ellipsis),
+            Text(c.isNote ? '$date · Note' : date, style: Theme.of(context).textTheme.bodySmall),
             if (tags.isNotEmpty)
               Wrap(
                 spacing: 4,

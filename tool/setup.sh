@@ -28,5 +28,12 @@ for f in android/app/build.gradle.kts android/app/build.gradle; do
   grep -Eq 'minSdk(Version)?[ =]+24' "$f" || { echo "ERROR: could not set minSdk in $f"; exit 1; }
 done
 
+# 3. Plugins that still compile against old Android APIs.
+bash tool/patch_compile_sdk.sh
+
+# 4. App icon (root node + two nodes).
+pip install pillow --break-system-packages -q 2>/dev/null || pip install pillow -q || true
+python3 tool/make_icon.py
+
 flutter pub get
 echo "Setup done. Next: flutter analyze && flutter build apk --release"
